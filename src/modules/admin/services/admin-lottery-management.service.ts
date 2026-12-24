@@ -19,6 +19,7 @@ import {
   OrderStatus,
 } from '../../../common/enums';
 import { AdminAuditService } from './admin-audit.service';
+import { sortByDrawTime } from '../../../common/draw-time-order';
 import { GameConfigService } from '../../game/shared/game-config.service';
 
 interface LotteryTicketAggRow {
@@ -571,10 +572,12 @@ export class AdminLotteryManagementService {
   }
 
   async getLotteryList() {
-    const games = await this.gameRepo.find({
-      where: { isLottery: 1 },
-      order: { sortOrder: 'ASC' },
-    });
+    const games = sortByDrawTime(
+      await this.gameRepo.find({
+        where: { isLottery: 1 },
+        order: { sortOrder: 'ASC', id: 'ASC' },
+      }),
+    );
     const now = Date.now();
     const result = await Promise.all(
       games.map(async (g) => {
