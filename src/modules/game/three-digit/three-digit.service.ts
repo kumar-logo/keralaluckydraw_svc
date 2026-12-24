@@ -554,6 +554,14 @@ export class ThreeDigitService {
     await betRunner.connect();
     await betRunner.startTransaction();
     try {
+      await this.gameEngine.assertSlotTicketLimits(
+        betRunner,
+        dto.gameID,
+        userId,
+        roundNo,
+        orders,
+        slatProducts,
+      );
       await betRunner.manager.getRepository(Order).save(orders);
       await this.gameEngine.deductBalance(
         userId,

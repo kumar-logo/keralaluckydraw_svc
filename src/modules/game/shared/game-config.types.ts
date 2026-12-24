@@ -19,6 +19,7 @@ export interface SlatProductView {
   matchMode: SlatMatchMode;
   title: string;
   status: number;
+  maxTicketsPerUser?: number;
   tiers: SlatTierView[];
 }
 
