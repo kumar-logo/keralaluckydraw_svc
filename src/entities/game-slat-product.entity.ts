@@ -25,6 +25,14 @@ export class GameSlatProduct {
   @Column({ type: 'decimal', precision: 16, scale: 2, default: 0 })
   price: number;
 
+  @Column({
+    name: 'max_tickets_per_user',
+    type: 'int',
+    unsigned: true,
+    default: 50,
+  })
+  maxTicketsPerUser: number;
+
   @Column({ name: 'match_mode', type: 'varchar', length: 10 })
   matchMode: SlatMatchMode;
 

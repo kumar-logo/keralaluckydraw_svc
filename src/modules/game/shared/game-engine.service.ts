@@ -21,6 +21,13 @@ import { User } from '../../../entities/user.entity';
 import { Transaction } from '../../../entities/transaction.entity';
 import { GameOddsConfig } from '../../../entities/game-odds-config.entity';
 import { TinyFlag } from '../../../common/enums/tiny-flag.enum';
+import { OrderStatus } from '../../../common/enums/order-status.enum';
+import { SlatProductView } from './game-config.types';
+import {
+  countSlotTickets,
+  findSlotLimitBreach,
+  slotTicketLimit,
+} from './slot-ticket-limit';
 export interface DrawResult {
   drawResult: string;
   [key: string]: unknown;
@@ -95,6 +102,51 @@ export class GameEngineService {
     if (max > 0 && totalAmount > max) {
       throw new BadRequestException(`Maximum bet amount is ${max}`);
     }
+  }
+
+  async assertSlotTicketLimits(
+    queryRunner: QueryRunner,
+    gameId: number,
+    userId: string,
+    roundNo: string,
+    orders: Order[],
+    products: SlatProductView[],
+  ): Promise<void> {
+    const requested = countSlotTickets(orders);
+    const limitedIds = [...requested.keys()].filter((id) => {
+      const product = products.find((p) => p.id === id);
+      return product ? slotTicketLimit(product) > 0 : false;
+    });
+    if (limitedIds.length === 0) return;
+    await queryRunner.manager
+      .getRepository(User)
+      .createQueryBuilder('u')
+      .setLock('pessimistic_write')
+      .where('u.user_id = :userId', { userId })
+      .getOne();
+    const slotExpr =
+      "JSON_UNQUOTE(JSON_EXTRACT(o.bet_content, '$.slatProductId'))";
+    const rows = await queryRunner.manager
+      .getRepository(Order)
+      .createQueryBuilder('o')
+      .select(slotExpr, 'slotId')
+      .addSelect('COALESCE(SUM(o.quantity), 0)', 'tickets')
+      .where('o.user_id = :userId', { userId })
+      .andWhere('o.game_id = :gameId', { gameId })
+      .andWhere('o.round_no = :roundNo', { roundNo })
+      .andWhere('o.status NOT IN (:...ignored)', {
+        ignored: [OrderStatus.Cancelled, OrderStatus.Refunded],
+      })
+      .andWhere(`${slotExpr} IN (:...slotIds)`, {
+        slotIds: limitedIds.map(String),
+      })
+      .groupBy('slotId')
+      .getRawMany<{ slotId: string; tickets: string | number }>();
+    const existing = new Map(
+      rows.map((r) => [Number(r.slotId), Number(r.tickets)]),
+    );
+    const breach = findSlotLimitBreach(products, requested, existing);
+    if (breach) throw new BadRequestException(breach);
   }
 
   isBeforeStartDate(game: GameList): boolean {

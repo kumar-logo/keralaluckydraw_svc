@@ -1702,5 +1702,29 @@ SELECT 'win_reversal', 'Winning Reversal', 'expense', 'win' FROM DUAL
 --   SELECT * FROM transaction_types WHERE type_code = 'win_reversal';
 
 -- =============================================================================
+-- §51  SLOT TICKET LIMIT: max tickets per player in each slot, per draw (2026-12-24)
+-- -----------------------------------------------------------------------------
+-- Each lottery slot (one game_slat_product row: "slot 1", "slot 2", ...) gets
+-- its own limit on how many tickets ONE player can buy in that slot for each
+-- draw. Every existing and new slot defaults to 50; 0 means no limit. Edited per
+-- slot at admin > Lottery > Config > slat products ("Max Tickets / Player").
+-- 3-digit and 4/5-digit purchases that would go over a slot's limit are refused
+-- with a message telling the player how many they can still buy.
+-- Same as migration 1741440000000-AddSlotTicketLimit. Idempotent.
+-- =============================================================================
+
+ALTER TABLE `game_slat_product`
+  ADD COLUMN IF NOT EXISTS `max_tickets_per_user` int unsigned NOT NULL DEFAULT 50 AFTER `price`;
+
+INSERT INTO `migrations` (`timestamp`, `name`)
+  SELECT 1741440000000, 'AddSlotTicketLimit1741440000000' FROM DUAL
+   WHERE NOT EXISTS (SELECT 1 FROM `migrations` WHERE `name` = 'AddSlotTicketLimit1741440000000');
+
+-- Verify:
+--   SHOW COLUMNS FROM game_slat_product LIKE 'max_tickets_per_user';
+--   SELECT COUNT(*) AS slots, MIN(max_tickets_per_user) AS min_limit,
+--          MAX(max_tickets_per_user) AS max_limit FROM game_slat_product;
+
+-- =============================================================================
 -- END OF live-db-update.sql
 -- =============================================================================

@@ -18,6 +18,7 @@ import { ThirdPartyService } from '../third-party/third-party.service';
 import { FcmService } from '../fcm/fcm.service';
 import { AppVersionService } from '../app-version/app-version.service';
 import { LotteryDrawMode, TinyFlag, GameType } from '../../common/enums';
+import { sortByDrawTimeWithinGroups } from '../../common/draw-time-order';
 import { derivePositionLabels } from '../game/shared/slat-reading.util';
 import {
   GameConfigService,
@@ -276,6 +277,7 @@ export class OperationsService {
         { emptyUid: '' },
       )
       .orderBy('g.sort_order', 'ASC')
+      .addOrderBy('g.id', 'ASC')
       .getMany();
 
     const nowSec = Math.floor(Date.now() / 1000);
@@ -470,9 +472,11 @@ export class OperationsService {
       );
     }
 
+    const timeOrderedGames = sortByDrawTimeWithinGroups(visibleGames);
+
     if (categoryId === LOTTERY_CATEGORY_ID) {
       return this.buildLotteryResponse(
-        visibleGames,
+        timeOrderedGames,
         mapGame,
         collectSet,
         socialLinks,
@@ -481,7 +485,7 @@ export class OperationsService {
     }
 
     return this.buildCategoryResponse(
-      visibleGames,
+      timeOrderedGames,
       categoryId,
       mapGame,
       collectSet,

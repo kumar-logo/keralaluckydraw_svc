@@ -40,6 +40,7 @@ import {
   SlatProductView,
   SlatTierView,
 } from './game-config.types';
+import { MAX_SLOT_TICKET_LIMIT, slotTicketLimit } from './slot-ticket-limit';
 import { resolveFamily } from './mechanics/family-map';
 import { GameFamily, SlatMatchMode } from '../../../common/enums';
 
@@ -1023,6 +1024,7 @@ export class GameConfigService {
       matchMode: p.matchMode,
       title: p.title,
       status: p.status,
+      maxTicketsPerUser: Number(p.maxTicketsPerUser),
       tiers: tiersByProduct.get(p.id) ?? [],
     }));
   }
@@ -1047,27 +1049,34 @@ export class GameConfigService {
       const productRepo = manager.getRepository(GameSlatProduct);
       const tierRepo = manager.getRepository(GameSlatTier);
       const existing = await productRepo.find({ where: { gameId } });
-      if (existing.length > 0) {
-        await tierRepo.delete({ productId: In(existing.map((p) => p.id)) });
-        await productRepo.delete({ gameId });
-      }
+      const existingIds = new Set(existing.map((p) => p.id));
+      const keptIds = new Set<number>();
       for (let i = 0; i < products.length; i++) {
         const product = products[i];
-        const savedProduct = await productRepo.save(
-          productRepo.create({
-            gameId,
-            digitCount: gameDigitCount,
-            price: product.price,
-            matchMode: product.matchMode,
-            title: product.title,
-            status: product.status,
-            sortOrder: i,
-          }),
-        );
+        const fields = {
+          gameId,
+          digitCount: gameDigitCount,
+          price: product.price,
+          matchMode: product.matchMode,
+          title: product.title,
+          status: product.status,
+          maxTicketsPerUser: slotTicketLimit(product),
+          sortOrder: i,
+        };
+        const reuseId = Number(product.id);
+        let productId: number;
+        if (existingIds.has(reuseId) && !keptIds.has(reuseId)) {
+          await productRepo.update(reuseId, fields);
+          await tierRepo.delete({ productId: reuseId });
+          productId = reuseId;
+        } else {
+          productId = (await productRepo.save(productRepo.create(fields))).id;
+        }
+        keptIds.add(productId);
         await tierRepo.save(
           product.tiers.map((tier, tierIndex) =>
             tierRepo.create({
-              productId: savedProduct.id,
+              productId,
               label: tier.label,
               memberPositions: tier.positions.join(','),
               winAmount: tier.winAmount,
@@ -1076,6 +1085,13 @@ export class GameConfigService {
             }),
           ),
         );
+      }
+      const removedIds = existing
+        .map((p) => p.id)
+        .filter((id) => !keptIds.has(id));
+      if (removedIds.length > 0) {
+        await tierRepo.delete({ productId: In(removedIds) });
+        await productRepo.delete({ id: In(removedIds) });
       }
     });
   }
@@ -1092,6 +1108,18 @@ export class GameConfigService {
     }
     if (Number(product.price) < 0) {
       throw new BadRequestException('price must be non-negative');
+    }
+    if (product.maxTicketsPerUser != null) {
+      const limit = Number(product.maxTicketsPerUser);
+      if (
+        !Number.isInteger(limit) ||
+        limit < 0 ||
+        limit > MAX_SLOT_TICKET_LIMIT
+      ) {
+        throw new BadRequestException(
+          `Max tickets per player must be a whole number from 0 to ${MAX_SLOT_TICKET_LIMIT}`,
+        );
+      }
     }
     for (const tier of product.tiers) {
       if (tier.positions.length === 0) {
